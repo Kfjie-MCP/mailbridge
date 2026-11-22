@@ -2,6 +2,9 @@ import express from "express";
 import { rateLimit } from "express-rate-limit";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { createHash } from "node:crypto";
+import { dirname, join } from "node:path";
+import { AttachmentDownloads, describeDownloads } from "./downloads.mjs";
 import { createOAuthMetadata, mcpAuthMetadataRouter, getOAuthProtectedResourceMetadataUrl } from "@modelcontextprotocol/sdk/server/auth/router.js";
 import { authorizationHandler } from "@modelcontextprotocol/sdk/server/auth/handlers/authorize.js";
 import { tokenHandler } from "@modelcontextprotocol/sdk/server/auth/handlers/token.js";
@@ -10,10 +13,12 @@ import { revocationHandler } from "@modelcontextprotocol/sdk/server/auth/handler
 import { requireBearerAuth } from "@modelcontextprotocol/sdk/server/auth/middleware/bearerAuth.js";
 import { OwnerOAuthProvider, SCOPE } from "./provider.mjs";
 
-export function createGateway({ publicUrl, upstreamUrl, database, password, upstreamToken, directToken = upstreamToken }) {
+export function createGateway({ publicUrl, upstreamUrl, database, password, upstreamToken, directToken = upstreamToken, downloadRoot = join(dirname(database), "Downloads/mailbridge"), downloadDirectory = join(dirname(database), "attachment-links") }) {
   const resource = new URL("/mailbridge/mcp", publicUrl);
   const issuer = new URL("/mailbridge", publicUrl);
   const provider = new OwnerOAuthProvider({ database, password, directToken, resource: resource.href, issuer: issuer.href });
+  const tokenHash = token => createHash("sha256").update(token).digest("hex");
+  const downloads = new AttachmentDownloads({directory: downloadDirectory, validateScope: scope => scope.namespace === "mailbridge" && (scope.direct ? scope.key === tokenHash(directToken) : Boolean(provider.get("access", scope.key)))});
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
@@ -48,6 +53,7 @@ export function createGateway({ publicUrl, upstreamUrl, database, password, upst
   app.get("/.well-known/oauth-authorization-server/mailbridge", (_req, res) => res.json(metadata));
   app.get("/healthz", (_req, res) => res.json({ ok: true, service: "mailbridge-oauth" }));
   const authenticate = requireBearerAuth({ verifier: provider, requiredScopes: [SCOPE], resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(resource) });
+  app.get("/mailbridge/downloads/:token", (req, res) => downloads.serve(req, res, "mailbridge"));
 
   const proxy = async (req, res) => {
     const headers = {
@@ -70,10 +76,22 @@ export function createGateway({ publicUrl, upstreamUrl, database, password, upst
       }
       if (req.body?.method === "tools/list" && response.ok && response.headers.get("content-type")?.includes("application/json")) {
         const body = await response.json();
+        describeDownloads(body.result?.tools || []);
         for (const tool of body.result?.tools || []) {
           const securitySchemes = [{ type: "oauth2", scopes: [SCOPE] }];
           tool.securitySchemes = securitySchemes;
           tool._meta = { ...tool._meta, securitySchemes };
+        }
+        return res.json(body);
+      }
+      if (req.body?.method === "tools/call" && req.body.params?.name === "mail_download_attachment" && response.ok && response.headers.get("content-type")?.includes("application/json")) {
+        const body = await response.json();
+        if (body.result && !body.result.isError) {
+          try {
+            body.result = await downloads.publish(body.result, {root: downloadRoot, urlPrefix: new URL("/mailbridge/downloads", publicUrl).href, scope: {namespace: "mailbridge", direct: req.auth.token === directToken, key: tokenHash(req.auth.token)}, expiresAt: req.auth.expiresAt * 1000});
+          } catch {
+            body.result = {isError: true, content: [{type: "text", text: "附件下载链接生成失败，请重试。"}]};
+          }
         }
         return res.json(body);
       }
@@ -85,5 +103,5 @@ export function createGateway({ publicUrl, upstreamUrl, database, password, upst
     }
   };
   app.all(resource.pathname, authenticate, express.json({ limit: "256kb" }), proxy);
-  return { app, provider };
+  return { app, provider, downloads };
 }

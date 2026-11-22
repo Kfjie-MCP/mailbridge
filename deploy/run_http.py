@@ -58,6 +58,9 @@ async def call_tool(name: str, arguments: dict) -> CallToolResult:
     tool = upstream.server._tools.get(name)
     if tool is None:
         raise ValueError(f"Unknown MailBridge tool: {name}")
+    if name == "mail_download_attachment":
+        # HTTP clients receive a gateway download URL, never choose host paths.
+        arguments = {**arguments, "dest_dir": str(Path.home() / "Downloads" / "mailbridge")}
     # The upstream caches one IMAP connection per account: serialize access.
     async with lock:
         try:

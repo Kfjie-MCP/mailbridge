@@ -10,7 +10,7 @@ const publicUrl = process.env.PUBLIC_URL;
 if (!publicUrl) throw new Error("Set PUBLIC_URL in the server environment");
 const password = readSecret("OAUTH_PASSWORD_FILE", "/var/lib/mailbridge/oauth-approval-password", "OAuth approval password");
 const upstreamToken = readSecret("UPSTREAM_TOKEN_FILE", "/var/lib/mailbridge/mcp-bearer-token", "MailBridge upstream token");
-const { app, provider } = createGateway({
+const { app, provider, downloads } = createGateway({
   publicUrl,
   upstreamUrl: process.env.UPSTREAM_URL || "http://127.0.0.1:18760",
   database: process.env.OAUTH_DATABASE || "/var/lib/mailbridge/oauth.sqlite",
@@ -18,6 +18,6 @@ const { app, provider } = createGateway({
   upstreamToken,
 });
 const server = app.listen(Number(process.env.PORT || 4204), "127.0.0.1", () => console.log("MailBridge MCP OAuth gateway ready"));
-const shutdown = () => server.close(() => { provider.close(); process.exit(0); });
+const shutdown = () => server.close(() => { downloads.close(); provider.close(); process.exit(0); });
 process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);

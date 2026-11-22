@@ -5,6 +5,7 @@
 ## 功能
 
 - 搜索邮件、读取正文与会话、获取附件。
+- 远程下载附件返回限时 HTTPS 链接，可在浏览器下载，或由客户端保存到本机。
 - 默认按邮件实际时间从新到旧返回结果，支持跨时区排序。
 - 起草、发送、回复和转发邮件，管理文件夹与邮件状态。
 - 使用 OAuth 接入远程客户端，也支持 Bearer 认证。
@@ -24,6 +25,8 @@ cp .env.example .env
 在私有 `.env` 中将 `PUBLIC_URL` 改为自己的 HTTPS 域名；邮箱账号和应用授权码单独保存在服务器配置中。具体步骤见[部署说明](docs/deployment.md)。
 
 ## 文档
+
+`mail_download_attachment` 返回 `download_url`、`expires_at`、文件名和大小，同时提供 MCP `resource_link`。链接最长有效 1 小时，持有链接即可下载；过期后重新调用工具。`saved_to` 是服务器路径，不能当作 Windows 路径。本地 stdio 模式仍直接保存到指定目录。
 
 [部署与邮箱配置](docs/deployment.md) · [上游使用说明](upstream/README.zh-CN.md) · [来源与维护](UPSTREAM.md)
 

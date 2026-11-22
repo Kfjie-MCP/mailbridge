@@ -57,6 +57,19 @@ sudo systemctl enable --now mailbridge-mcp mailbridge-oauth
 
 `date-index.sqlite3` 位于邮箱配置目录，仅缓存邮箱标识、UIDVALIDITY、UID 和时间戳，权限为 `0600`。重启后可复用，邮箱 UIDVALIDITY 变化时失效。邮件正文不进入此索引。
 
+## 附件下载
+
+升级时同时部署 Python HTTP 适配器和 Node 网关，并更新 `gateway/deploy/mailbridge-locations.conf`：`/mailbridge/downloads/` 必须代理到网关，不能映射为公开静态目录。该路由关闭访问日志，避免记录下载凭证。
+
+远程工具忽略 `dest_dir`，先将附件保存到服务用户的 `~/Downloads/mailbridge/`，再创建只读下载副本。副本和凭证哈希位于 OAuth 数据库旁的 `attachment-links/`，目录权限为 `0700`、文件为 `0600`。下载链接最长有效 1 小时；OAuth 访问令牌过期或撤销后立即拒绝下载。过期副本每分钟清理，重启后仍校验有效期。单文件上限 128 MiB，临时副本总计最多 1 GiB、256 个链接。
+
+工具同时返回 JSON `download_url` / `expires_at` 和标准 MCP `resource_link`，无需把附件 Base64 内容放入模型上下文。下载响应支持 GET、HEAD、Range 和中文文件名；使用 `attachment` 与 `no-store` 响应头。
+
+```bash
+cd gateway
+npm test
+```
+
 ## 运行检查
 
 ```bash
