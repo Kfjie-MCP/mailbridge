@@ -1,7 +1,6 @@
 import { randomBytes, createHash, timingSafeEqual } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
-import { mkdirSync, chmodSync, existsSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync } from "node:fs";
+import { openOAuthStore } from "./storage.mjs";
 import { pathToFileURL } from "node:url";
 import { InvalidGrantError, InvalidRequestError, InvalidScopeError, InvalidTokenError } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 
@@ -28,10 +27,7 @@ export class OwnerOAuthProvider {
     this.directToken = directToken;
     this.resource = resource;
     this.issuer = issuer;
-    mkdirSync(dirname(database), { recursive: true, mode: 0o700 });
-    this.db = new DatabaseSync(database);
-    chmodSync(database, 0o600);
-    this.db.exec("PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS oauth (kind TEXT, key TEXT, value TEXT, expires INTEGER, PRIMARY KEY(kind,key))");
+    this.db = openOAuthStore(database);
     this.clientsStore = {
       getClient: async id => this.get("client", id),
       registerClient: async client => { this.put("client", client.client_id, client); return client; },

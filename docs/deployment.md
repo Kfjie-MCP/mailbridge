@@ -78,3 +78,17 @@ curl -fsS http://127.0.0.1:4204/healthz
 ```
 
 修改邮箱配置后重启邮件后端。连接密码与邮箱应用授权码用途不同，客户端只需要前者。
+
+## MailBridge 数据和实例恢复
+
+OAuth 网关和恢复命令共用 `gateway/src/storage.mjs`。默认业务状态在 `/var/lib/mailbridge`，邮箱设置是 `.mailbridge/accounts.json`，已连接的 Graph 邮箱刷新令牌在 `.mailbridge/tokens/`。网关保存注册客户端和有效的访问、刷新授权；实例恢复后仍可使用。尚未完成的 OAuth 审批会重新发起。邮件原件留在邮箱，日期索引、服务器下载副本和限时下载链接按需重新生成。
+
+```bash
+cd /opt/mcp/mailbridge/gateway
+sudo npm run data:recovery -- describe
+sudo npm run data:recovery -- check
+sudo npm run data:recovery -- export /path/to/new-private-directory
+sudo npm run data:recovery -- verify /path/to/export
+```
+
+导出在线捕获 OAuth SQLite，并保存邮箱配置、Graph 令牌、审批密码、上游 Bearer 凭据、私有环境文件、两份 systemd 单元及 drop-in。归档包含可登录的敏感数据，应放入加密仓库。标准部署可根据 `state/`、`config/` 和 `deploy/` 恢复。先校验，然后把 `state/` 的内容放到空的状态目录，归还给服务用户 `mailbridge-mcp` 并保持文件 0600、目录 0700。将 `config/runtime.env` 安装为项目 `.env`，将单元文件安装到 systemd。按本页上文安装 MCP Auth UI、项目依赖和入口路由，再启动服务。若服务单元自定义了数据库、邮箱目录或凭据路径，导出时用相同的环境变量指定，恢复时按单元实际路径安装对应文件。

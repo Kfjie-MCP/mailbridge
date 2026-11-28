@@ -7,8 +7,9 @@
     "node": ">=24"
   },
   "scripts": {
+    "data:recovery": "node scripts/data-recovery.mjs",
     "start": "node src/index.mjs",
-    "check": "node --check src/provider.mjs && node --check src/app.mjs && node --check src/index.mjs && node --check src/downloads.mjs",
+    "check": "node --check src/provider.mjs && node --check src/app.mjs && node --check src/index.mjs && node --check src/downloads.mjs && node --check src/storage.mjs && node --check scripts/data-recovery.mjs",
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
