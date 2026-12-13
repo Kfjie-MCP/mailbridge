@@ -135,6 +135,27 @@ export function verify(root) {
   };
 }
 
+export function importInstance(root, destination) {
+  const report = verify(root);
+  const target = resolve(destination);
+  if (existsSync(target) && readdirSync(target).length > 0) {
+    throw new Error('Configure an empty target state directory before importing');
+  }
+  mkdirSync(target, { recursive: true, mode: 0o700 });
+  for (const name of listFiles(root).filter(entry => entry !== 'manifest.json')) {
+    let rel;
+    if (name.startsWith('state/')) rel = name.slice('state/'.length);
+    else if (name === 'config/runtime.env') rel = 'runtime.env';
+    else if (name.startsWith('deploy/')) rel = name;
+    else throw new Error('Unexpected recovery member: ' + name);
+    const out = join(target, rel);
+    mkdirSync(dirname(out), { recursive: true, mode: 0o700 });
+    copyFileSync(join(root, name), out, constants.COPYFILE_EXCL);
+    chmodSync(out, 0o600);
+  }
+  return { ...report, imported: true, destination: target };
+}
+
 export async function exportInstance(profile, requested) {
   const paths = profile.paths;
   const target = join(realpathSync(dirname(requested)), basename(requested));
@@ -180,18 +201,21 @@ export async function exportInstance(profile, requested) {
 }
 
 function productionProfile() {
-  const envFile = join(repository, '.env');
+  const canonicalEnv = '/var/lib/mailbridge/runtime.env';
+  const envFile = existsSync(canonicalEnv) ? canonicalEnv : realpathSync(join(repository, '.env'));
   const env = parseEnv(readFileSync(envFile, 'utf8'));
   const paths = dataPaths({ ...process.env, ...env });
   const revision = execFileSync('git', ['-c', 'safe.directory=' + resolve(repository), '-C', repository, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   return { paths, envFile, source: repository, systemdRoot: '/etc/systemd/system', revision };
 }
 
-async function cli([command, destination, ...extra]) {
-  if (extra.length || ((command === 'export' || command === 'verify') !== Boolean(destination))) {
-    throw new Error('Usage: data:recovery -- describe | check | export DIRECTORY | verify DIRECTORY');
+async function cli([command, destination, targetDir, ...extra]) {
+  const isImport = command === 'import' || command === 'restore';
+  if (extra.length || (isImport && (!destination || !targetDir)) || (!isImport && (Boolean(targetDir) || ((command === 'export' || command === 'verify') !== Boolean(destination))))) {
+    throw new Error('Usage: data:recovery -- describe | check | export DIRECTORY | verify DIRECTORY | import DIRECTORY TARGET_STATE_DIR');
   }
   if (command === 'verify') return verify(resolve(destination));
+  if (isImport) return importInstance(resolve(destination), resolve(targetDir));
   const profile = productionProfile();
   const { paths } = profile;
   const files = recoveryInputs(paths, profile.envFile, profile.systemdRoot);
@@ -207,7 +231,7 @@ async function cli([command, destination, ...extra]) {
     return { schema, checked: true, files: Object.keys(signatures).length + 1, accounts: accountsCount(paths.accounts), oauth: oauthSummary(paths.database) };
   }
   if (command === 'export') return exportInstance(profile, resolve(destination));
-  throw new Error('Usage: data:recovery -- describe | check | export DIRECTORY | verify DIRECTORY');
+  throw new Error('Usage: data:recovery -- describe | check | export DIRECTORY | verify DIRECTORY | import DIRECTORY TARGET_STATE_DIR');
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
